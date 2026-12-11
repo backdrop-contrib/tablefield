@@ -33,6 +33,29 @@ function tablefield_permission() {
 }
 
 /**
+ * Sanitizes a CSV cell value to prevent CSV/Formula injection.
+ *
+ * @param string $value
+ *   The raw cell value.
+ *
+ * @return string
+ *   The sanitized cell value safe for inclusion in a CSV file.
+ *
+ * @see https://owasp.org/www-community/attacks/CSV_Injection
+ */
+function _tablefield_sanitize_csv_cell($value) {
+  // Characters that spreadsheet applications interpret as formula starters.
+  $dangerous_chars = ['=', '+', '-', '@', "\t", "\r", "\n", '＝', '＋', '－', '＠'];
+  foreach ($dangerous_chars as $char) {
+    if (mb_substr($value, 0, mb_strlen($char)) === $char) {
+      // Prepend a tab so the cell is treated as text, not a formula.
+      return "\t" . $value;
+    }
+  }
+  return $value;
+}
+
+/**
  * Menu callback to export a table as a CSV.
  *
  * @param string $entity_type
@@ -74,7 +97,7 @@ function tablefield_export_csv($entity_type, $entity_id, $field_name, $langcode,
 
     // Save the data as a CSV file.
     foreach ($table as $row) {
-      fputcsv($fp, $row, ',');
+      fputcsv($fp, array_map('_tablefield_sanitize_csv_cell', $row), ',');
     }
 
     fclose($fp);
