@@ -1,0 +1,5 @@
+[TableFieldEmptyTestCase]
+name = Empty tables
+description = Checks that empty items are not saved or displayed in a multi-value table field.
+group = TableField
+file = tablefield.test
