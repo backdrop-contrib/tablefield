@@ -316,19 +316,15 @@ function tablefield_field_is_empty($item, $field) {
     return FALSE;
   }
 
-  // Check for already serialized data. This is the case for other language
-  // versions of this field.
+  // Other language versions may already have been loaded into rows.
   if (!empty($item['tabledata'])) {
-    return FALSE;
+    return !array_filter($item['tabledata'], '_tablefield_row_has_data');
   }
 
-  // Remove the preference fields to see if the table cells are all empty.
-  unset($item['tablefield']['caption']);
-  unset($item['tablefield']['rebuild']);
-  unset($item['tablefield']['import']);
+  // Ignore widget settings and row weights, even when they have defaults.
   if (!empty($item['tablefield'])) {
-    foreach ($item['tablefield'] as $cell) {
-      if (!empty($cell)) {
+    foreach ($item['tablefield'] as $key => $cell) {
+      if (preg_match('/^cell_[0-9]+_[0-9]+$/D', $key) && (string) $cell !== '') {
         return FALSE;
       }
     }
@@ -402,42 +398,11 @@ function tablefield_field_formatter_view($entity_type, $entity, $field, $instanc
     $raw = unserialize($table['value']);
     $caption = isset($raw['caption']) ? check_plain($raw['caption']) : '';
 
-    $not_empty = array();
-    $data_not_empty = FALSE;
-    foreach ($table['tabledata'] as $key => $row) {
-      $row = array_filter($row);
-      if (!empty($row)) {
-        $not_empty[] = TRUE;
-      }
-    }
-    if (in_array(TRUE, $not_empty)) {
-      $data_not_empty = TRUE;
-    }
-
-    $not_empty = array();
-    $value_not_empty = FALSE;
-    if (!empty($table['value']) && is_array($table['value'])) {
-      foreach ($table['value'] as $key => $row) {
-        $clean_row = array_filter($row);
-        if (!empty($clean_row)) {
-          $not_empty[] = TRUE;
-        }
-      }
-      if (in_array(TRUE, $not_empty)) {
-        $value_not_empty = TRUE;
-      }
-    }
-
-    // Rationalize the stored data.
-    if (!empty($table['tabledata']) && $data_not_empty) {
-      $tabledata = $table['tabledata'];
-    }
-    elseif (!empty($table['value']) && $value_not_empty) {
-      $tabledata = tablefield_rationalize_table(unserialize($table['value']));
-    }
+    // Check each item separately, including empty tables saved previously.
+    $tabledata = !empty($table['tabledata']) ? $table['tabledata'] : tablefield_rationalize_table($raw);
 
     // Run the table through input filters.
-    if (isset($tabledata)) {
+    if (array_filter($tabledata, '_tablefield_row_has_data')) {
       if (!empty($settings['trim_trailing_rows'])) {
         $tabledata = tablefield_rtrim_rows($tabledata);
       }
@@ -1158,6 +1123,18 @@ function tablefield_fill_locked_values($tablefield, $instance_default) {
 }
 
 /**
+ * Checks for cell content, including zero, without counting the row weight.
+ */
+function _tablefield_row_has_data($row) {
+  foreach ($row as $column => $value) {
+    if (is_numeric($column) && (string) $value !== '') {
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+
+/**
  * Trim trailing empty rows.
  *
  * @param array $tabledata
@@ -1167,11 +1144,8 @@ function tablefield_rtrim_rows($tabledata) {
   $row_num = count($tabledata);
   while ($row_num) {
     $row_num--;
-    foreach ($tabledata[$row_num] as $value) {
-      if (!empty($value)) {
-        // Stop traversing at the first non empty value.
-        break 2;
-      }
+    if (_tablefield_row_has_data($tabledata[$row_num])) {
+      break;
     }
     unset($tabledata[$row_num]);
   }

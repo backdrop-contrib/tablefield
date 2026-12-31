@@ -1,0 +1,67 @@
+<?php
+/**
+ * @file
+ * Tests for empty TableField items.
+ */
+
+class TableFieldEmptyTestCase extends BackdropWebTestCase {
+  protected $profile = 'testing';
+
+  function setUp() {
+    parent::setUp('node', 'tablefield');
+  }
+
+  /**
+   * Saving an unchanged node should not store the extra blank widget.
+   */
+  function testEmptyWidget() {
+    $this->backdropCreateContentType(array('type' => 'product'));
+    field_create_field(array(
+      'field_name' => 'field_skus',
+      'type' => 'tablefield',
+      'cardinality' => FIELD_CARDINALITY_UNLIMITED,
+      'settings' => array('hide_headers' => TRUE),
+    ));
+    field_create_instance(array(
+      'field_name' => 'field_skus',
+      'entity_type' => 'node',
+      'bundle' => 'product',
+      'label' => 'SKUs',
+    ));
+    $account = $this->backdropCreateUser(array('access content', 'edit any product content'));
+    $this->backdropLogin($account);
+    $product = $this->backdropCreateNode(array('type' => 'product'));
+    $path = 'node/' . $product->nid . '/edit';
+    $this->backdropPost($path, array('field_skus[und][0][tablefield][cell_0_0]' => '0'), t('Save'));
+    $this->backdropPost($path, array(), t('Save'));
+
+    $product = node_load($product->nid, NULL, TRUE);
+    $items = $product->field_skus[LANGUAGE_NONE];
+    $this->assertEqual(count($items), 1, 'Only the filled table was saved.');
+    $this->assertIdentical($items[0]['tabledata'][0][0], '0', 'A zero is a valid cell value.');
+  }
+
+  /**
+   * A blank item saved previously must not reuse the preceding table.
+   */
+  function testEmptyStoredTable() {
+    $field = array('field_name' => 'field_skus', 'settings' => array('hide_headers' => TRUE));
+    $display = array(
+      'type' => 'tablefield_default',
+      'settings' => array('trim_trailing_rows' => TRUE, 'trim_trailing_cols' => TRUE),
+    );
+    $items = array();
+    foreach (array('SKU', '', '0') as $value) {
+      $table = array('rebuild' => array('count_rows' => 1, 'count_cols' => 1), 'cell_0_0' => $value);
+      $items[] = array('value' => serialize($table), 'tabledata' => tablefield_rationalize_table($table));
+    }
+    $this->assertTrue(tablefield_field_is_empty($items[1], $field), 'A loaded table with only blank cells is empty.');
+    $this->assertFalse(tablefield_field_is_empty($items[2], $field), 'A loaded table containing zero is not empty.');
+
+    // Batch processing may provide just the serialized value.
+    unset($items[2]['tabledata']);
+    $output = tablefield_field_formatter_view('node', (object) array('nid' => 1), $field, array(), LANGUAGE_NONE, $items, $display);
+    $this->assertIdentical(array_keys($output), array(0, 2), 'Only non-empty tables are displayed.');
+    $this->assertIdentical($output[2]['#rows'][0][0]['data'], '0', 'Trimming keeps a zero-only table.');
+  }
+}
